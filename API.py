@@ -244,3 +244,55 @@ class API:
         pm_revision_escaped = pm_revision.replace("'", "''")
         endpoint = f"PmActionHandling.svc/PmActionSet(PmNo={pm_no},PmRevision='{pm_revision_escaped}')/PmActionRoleArray"
         return self.__post(endpoint, payload=payload)
+
+    def patch_PM_operation(
+        self,
+        pm_no: int,
+        pm_revision: str,
+        row_no: int,
+        description: str | None = None,
+        org_contract: str | None = None,
+        org_code: str | None = None,
+        duration: float | None = None,
+        remark: str | None = None,
+        etag: str = "*",
+        **extra_fields,
+    ) -> dict:
+        """Atualiza uma operação de MP via PATCH em PmActionHandling.svc/PmActionSet(...)/PmActionRoleArray(...)."""
+        if pm_no is None or not pm_revision or row_no is None:
+            missing = [
+                name
+                for name, value in (
+                    ("PmNo", pm_no is not None),
+                    ("PmRevision", bool(pm_revision)),
+                    ("RowNo", row_no is not None),
+                    ("Etag", etag is not None),
+                )
+                if not value
+            ]
+            raise ValueError(f"Chaves obrigatórias ausentes ou vazias: {', '.join(missing)}")
+
+        optional_fields = {
+            "Description": description,
+            "OrgContract": org_contract,
+            "OrgCode": org_code,
+            "Duration": duration,
+            "Remark": remark,
+        }
+        payload: dict = {key: value for key, value in optional_fields.items() if value is not None}
+        payload.update(extra_fields)
+
+        if not payload:
+            raise ValueError("Informe ao menos um campo para atualizar na operação de MP.")
+
+        pm_revision_escaped = pm_revision.replace("'", "''")
+        endpoint = (
+            f"PmActionHandling.svc/PmActionSet(PmNo={pm_no},PmRevision='{pm_revision_escaped}')"
+            f"/PmActionRoleArray(PmNo={pm_no},PmRevision='{pm_revision_escaped}',RowNo={row_no})"
+        )
+        return self.__patch(endpoint, payload=payload, etag=etag)
+
+    def get_PM_calendarPlan(self, params: dict | str | None = None) -> list[dict]:
+        """Obtém os dados do plano de calendário das MPs via PmActionHandling.svc/Reference_PmActionCalendarPlan."""
+        data = self.__get("PmActionHandling.svc/Reference_PmActionCalendarPlan", params=params)
+        return data.get("value", [])
