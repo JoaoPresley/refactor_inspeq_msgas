@@ -160,7 +160,7 @@ class API:
     def create_PM(
         self,
         pm_revision: str,
-        mch_contract: str,
+        mch_code_contract: str,
         mch_code: str,
         signature: str,
         org_contract: str,
