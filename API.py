@@ -194,3 +194,53 @@ class API:
             raise ValueError(f"Campos obrigatórios ausentes ou vazios: {', '.join(missing)}")
 
         return self.__post("PmActionsHandling.svc/PmActionSet", payload=payload)
+
+    def get_PM_operation(self, params: dict | str | None = None) -> list[dict]:
+        """Obtém a lista de operações de MP via PmActionHandling.svc/Reference_PmActionRole."""
+        data = self.__get("PmActionHandling.svc/Reference_PmActionRole", params=params)
+        return data.get("value", [])
+
+    def create_PM_operation(
+        self,
+        pm_no: int,
+        pm_revision: str,
+        description: str,
+        org_contract: str | None = None,
+        org_code: str | None = None,
+        duration: float | None = None,
+        row_no: int | None = None,
+        remark: str | None = None,
+        **extra_fields,
+    ) -> dict:
+        """Cria uma nova operação de MP via POST em PmActionHandling.svc/PmActionSet(...)/PmActionRoleArray."""
+        if pm_no is None or not pm_revision or not description:
+            missing = [
+                name
+                for name, value in (
+                    ("PmNo", pm_no is not None),
+                    ("PmRevision", bool(pm_revision)),
+                    ("Description", bool(description)),
+                )
+                if not value
+            ]
+            raise ValueError(f"Campos obrigatórios ausentes ou vazios: {', '.join(missing)}")
+
+        payload: dict = {
+            "PmNo": pm_no,
+            "PmRevision": pm_revision,
+            "Description": description,
+        }
+
+        optional_fields = {
+            "OrgContract": org_contract,
+            "OrgCode": org_code,
+            "Duration": duration,
+            "RowNo": row_no,
+            "Remark": remark,
+        }
+        payload.update({key: value for key, value in optional_fields.items() if value is not None})
+        payload.update(extra_fields)
+
+        pm_revision_escaped = pm_revision.replace("'", "''")
+        endpoint = f"PmActionHandling.svc/PmActionSet(PmNo={pm_no},PmRevision='{pm_revision_escaped}')/PmActionRoleArray"
+        return self.__post(endpoint, payload=payload)
