@@ -16,12 +16,22 @@ class API:
         if not all([self.__url_api, self.__USERNAME, self.__PASSWORD]):
             raise ValueError("Variáveis de ambiente (BASE_API_URL, IFS_USERNAME, IFS_PASSWORD) não foram definidas.")
 
+        self.__url_api = self.__url_api.rstrip("/")
+
         self.session = requests.Session()
         self.session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                           "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
         })
-    def __login(self, response: requests.Response) -> requests.Response:
+        self.__authenticated = False
+
+    def __is_base_url_auth_response(self, response: requests.Response) -> bool:
+        """Indica que a requisição chegou autenticada ao ODP na URL base (sem .svc)."""
+        return response.status_code == 404 or (
+            response.status_code == 400 and "ODP_UNSUPPORTED_URL" in response.text
+        )
+
+    def __login(self, response: requests.Response, allow_base_url_error: bool = False) -> requests.Response:
         """Realiza o fluxo de login no IFS e retorna a resposta final."""
         login_url = response.url
         try:
@@ -44,7 +54,16 @@ class API:
             }
 
             response_callback = self.session.post(callback_url, data=payload, allow_redirects=True)
-            response_callback.raise_for_status()
+            if not (allow_base_url_error and self.__is_base_url_auth_response(response_callback)):
+                response_callback.raise_for_status()
+
+            xsrf_token = self.session.cookies.get("XSRF-TOKEN")
+            if xsrf_token:
+                self.session.headers["X-XSRF-TOKEN"] = xsrf_token
+            else:
+                self.session.headers.pop("X-XSRF-TOKEN", None)
+
+            self.__authenticated = True
             return response_callback
 
         except requests.exceptions.RequestException as err:
@@ -53,10 +72,7 @@ class API:
 
     def __build_url(self, endpoint: str) -> str:
         """Monta a URL completa a partir da base da API de projections do IFS."""
-        base_url = self.__url_api.rstrip("/")
-        if "/projection/v1" in base_url:
-            base_url = base_url.split("/projection/v1")[0] + "/projection/v1"
-        return f"{base_url}/{endpoint.lstrip('/')}"
+        return f"{self.__url_api}/{endpoint.lstrip('/')}"
 
     def __encode_params(self, params: dict | str | None) -> str | None:
         """Codifica parâmetros OData preservando '$' e usando '%20' para espaços."""
@@ -66,21 +82,38 @@ class API:
             return urlencode(params, safe="$(),/:'", quote_via=quote)
         return params
 
+    def __ensure_authenticated(self) -> None:
+        """Garante que a sessão esteja autenticada usando a URL base padrão."""
+        if self.__authenticated:
+            return
+        response = self.session.get(self.__url_api, allow_redirects=True)
+        content_type = response.headers.get("Content-Type", "").lower()
+        if "login" in response.url.lower() or (
+            response.ok and "text/html" in content_type and "<form" in response.text.lower()
+        ):
+            self.__login(response, allow_base_url_error=True)
+        elif not self.__is_base_url_auth_response(response):
+            response.raise_for_status()
+        self.__authenticated = True
+
     def __get(self, endpoint: str, params: dict | str | None = None) -> dict:
         """Executa uma requisição GET autenticada no IFS e retorna o JSON."""
         url = self.__build_url(endpoint)
         encoded_params = self.__encode_params(params)
         try:
+            self.__ensure_authenticated()
+
             response = self.session.get(url, params=encoded_params, allow_redirects=True)
-            response.raise_for_status()
 
             content_type = response.headers.get("Content-Type", "").lower()
-            if "login" in response.url.lower() or "application/json" not in content_type:
-                response = self.__login(response)
-                if "application/json" not in response.headers.get("Content-Type", "").lower():
-                    response = self.session.get(url, params=encoded_params, allow_redirects=True)
-                    response.raise_for_status()
+            if "login" in response.url.lower() or (
+                response.ok and "application/json" not in content_type
+            ):
+                self.__authenticated = False
+                self.__ensure_authenticated()
+                response = self.session.get(url, params=encoded_params, allow_redirects=True)
 
+            response.raise_for_status()
             return response.json()
 
         except requests.exceptions.HTTPError as err:
@@ -91,7 +124,73 @@ class API:
             print(f"Erro ao consultar {url}: {err}")
             raise
 
+    def __post(self, endpoint: str, payload: dict) -> dict:
+        """Executa uma requisição POST autenticada no IFS e retorna o JSON."""
+        url = self.__build_url(endpoint)
+        try:
+            self.__ensure_authenticated()
+
+            headers = {"Accept": "application/json"}
+            response = self.session.post(url, json=payload, headers=headers, allow_redirects=True)
+
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "login" in response.url.lower() or (
+                response.ok and response.content and "application/json" not in content_type
+            ):
+                self.__authenticated = False
+                self.__ensure_authenticated()
+                response = self.session.post(url, json=payload, headers=headers, allow_redirects=True)
+
+            response.raise_for_status()
+            return response.json() if response.content else {}
+
+        except requests.exceptions.HTTPError as err:
+            details = err.response.text if err.response is not None else ""
+            print(f"Erro ao enviar POST para {url}: {err}\nDetalhes da resposta: {details}")
+            raise
+        except requests.exceptions.RequestException as err:
+            print(f"Erro ao enviar POST para {url}: {err}")
+            raise
+
     def get_PM(self, params: dict | str | None = None) -> list[dict]:
         """Obtém a lista de PM actions via PmActionsHandling.svc/PmActionSet."""
         data = self.__get("PmActionsHandling.svc/PmActionSet", params=params)
         return data.get("value", [])
+
+    def create_PM(
+        self,
+        pm_revision: str,
+        mch_contract: str,
+        mch_code: str,
+        signature: str,
+        org_contract: str,
+        org_code: str,
+        pm_performed_date_based: str = "No",
+        revision_control: bool = True,
+        connection_type: str = "Equipment",
+        sched_maint_win: bool = True,
+        pm_merge: bool = False,
+        **extra_fields,
+    ) -> dict:
+        """Cria uma nova entidade de PM Action via POST em PmActionsHandling.svc/PmActionSet."""
+        payload = {
+            "PmRevision": pm_revision,
+            "MchContract": mch_contract,
+            "MchCode": mch_code,
+            "Signature": signature,
+            "OrgContract": org_contract,
+            "OrgCode": org_code,
+            "PmPerformedDateBased": pm_performed_date_based,
+            "RevisionControl": revision_control,
+            "ConnectionType": connection_type,
+            "SchedMaintWin": sched_maint_win,
+            "PmMerge": pm_merge,
+            **extra_fields,
+        }
+
+        required_text_fields = ("PmRevision", "MchCode", "Signature", "OrgContract", "OrgCode")
+        missing = [field for field in required_text_fields if not payload.get(field)]
+        if missing:
+            raise ValueError(f"Campos obrigatórios ausentes ou vazios: {', '.join(missing)}")
+
+        return self.__post("PmActionsHandling.svc/PmActionSet", payload=payload)
