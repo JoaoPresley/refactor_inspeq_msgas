@@ -175,7 +175,7 @@ class API:
         """Cria uma nova entidade de PM Action via POST em PmActionsHandling.svc/PmActionSet."""
         payload = {
             "PmRevision": pm_revision,
-            "MchContract": mch_contract,
+            "MchCodeContract": mch_code_contract,
             "MchCode": mch_code,
             "Signature": signature,
             "OrgContract": org_contract,
