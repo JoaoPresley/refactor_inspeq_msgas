@@ -152,6 +152,37 @@ class API:
             print(f"Erro ao enviar POST para {url}: {err}")
             raise
 
+    def __patch(self, endpoint: str, payload: dict, etag: str = "*") -> dict:
+        """Executa uma requisição PATCH autenticada no IFS e retorna o JSON."""
+        url = self.__build_url(endpoint)
+        try:
+            self.__ensure_authenticated()
+
+            headers = {
+                "Accept": "application/json",
+                "If-Match": etag or "*",
+            }
+            response = self.session.patch(url, json=payload, headers=headers, allow_redirects=True)
+
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "login" in response.url.lower() or (
+                response.ok and response.content and "application/json" not in content_type
+            ):
+                self.__authenticated = False
+                self.__ensure_authenticated()
+                response = self.session.patch(url, json=payload, headers=headers, allow_redirects=True)
+
+            response.raise_for_status()
+            return response.json() if response.content else {}
+
+        except requests.exceptions.HTTPError as err:
+            details = err.response.text if err.response is not None else ""
+            print(f"Erro ao enviar PATCH para {url}: {err}\nDetalhes da resposta: {details}")
+            raise
+        except requests.exceptions.RequestException as err:
+            print(f"Erro ao enviar PATCH para {url}: {err}")
+            raise
+
     def get_PM(self, params: dict | str | None = None) -> list[dict]:
         """Obtém a lista de PM actions via PmActionsHandling.svc/PmActionSet."""
         data = self.__get("PmActionsHandling.svc/PmActionSet", params=params)
@@ -292,7 +323,51 @@ class API:
         )
         return self.__patch(endpoint, payload=payload, etag=etag)
 
-    def get_PM_calendarPlan(self, params: dict | str | None = None) -> list[dict]:
+    def get_PM_caleCndarPlan(self, params: dict | str | None = None) -> list[dict]:
         """Obtém os dados do plano de calendário das MPs via PmActionHandling.svc/Reference_PmActionCalendarPlan."""
         data = self.__get("PmActionHandling.svc/Reference_PmActionCalendarPlan", params=params)
         return data.get("value", [])
+
+    def cancel_PM_calendarPlan_wo(
+        self,
+        pm_no: int,
+        pm_revision: str,
+        seq_no: int,
+        wo_no: int,
+        cancel_task_cause: str,
+        cancellation_comment: str | None = None,
+    ) -> dict:
+        """Cancela a OS (WoNo) vinculada a uma linha do calendário via PmActionCalendarPlan_CancelWo."""
+        if (
+            pm_no is None
+            or not pm_revision
+            or seq_no is None
+            or wo_no is None
+            or not cancel_task_cause
+        ):
+            missing = [
+                name
+                for name, value in (
+                    ("PmNo", pm_no is not None),
+                    ("PmRevision", bool(pm_revision)),
+                    ("SeqNo", seq_no is not None),
+                    ("WoNo", wo_no is not None),
+                    ("CancelTaskCause", bool(cancel_task_cause)),
+                )
+                if not value
+            ]
+            raise ValueError(f"Campos obrigatórios ausentes ou vazios: {', '.join(missing)}")
+
+        payload = {
+            "WoNo": wo_no,
+            "CancelTaskCause": cancel_task_cause,
+            "CancelletionCmnt": cancellation_comment,
+        }
+
+        pm_revision_escaped = pm_revision.replace("'", "''")
+        endpoint = (
+            f"PmActionHandling.svc/PmActionSet(PmNo={pm_no},PmRevision='{pm_revision_escaped}')"
+            f"/PmActionCalendarPlanArray(PmNo={pm_no},PmRevision='{pm_revision_escaped}',SeqNo={seq_no})"
+            "/IfsApp.PmActionHandling.PmActionCalendarPlan_CancelWo"
+        )
+        return self.__post(endpoint, payload=payload)
