@@ -49,3 +49,35 @@ class API:
         except requests.exceptions.RequestException as err:
             print(f"Erro na etapa de login: {err}")
             raise
+
+    def __build_url(self, endpoint: str) -> str:
+        """Monta a URL completa a partir da base da API de projections do IFS."""
+        base_url = self.__url_api.rstrip("/")
+        if "/projection/v1" in base_url:
+            base_url = base_url.split("/projection/v1")[0] + "/projection/v1"
+        return f"{base_url}/{endpoint.lstrip('/')}"
+
+    def __get(self, endpoint: str, params: dict | None = None) -> dict:
+        """Executa uma requisição GET autenticada no IFS e retorna o JSON."""
+        url = self.__build_url(endpoint)
+        try:
+            response = self.session.get(url, params=params, allow_redirects=True)
+            response.raise_for_status()
+
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "login" in response.url.lower() or "application/json" not in content_type:
+                response = self.__login(response)
+                if "application/json" not in response.headers.get("Content-Type", "").lower():
+                    response = self.session.get(url, params=params, allow_redirects=True)
+                    response.raise_for_status()
+
+            return response.json()
+
+        except requests.exceptions.RequestException as err:
+            print(f"Erro ao consultar {url}: {err}")
+            raise
+
+    def get_PM(self, params: dict | None = None) -> list[dict]:
+        """Obtém a lista de PM actions via PmActionsHandling.svc/PmActionSet."""
+        data = self.__get("PmActionsHandling.svc/PmActionSet", params=params)
+        return data.get("value", [])
