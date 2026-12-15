@@ -1,4 +1,5 @@
 import os
+from urllib.parse import quote, urlencode
 import requests
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
@@ -57,27 +58,40 @@ class API:
             base_url = base_url.split("/projection/v1")[0] + "/projection/v1"
         return f"{base_url}/{endpoint.lstrip('/')}"
 
-    def __get(self, endpoint: str, params: dict | None = None) -> dict:
+    def __encode_params(self, params: dict | str | None) -> str | None:
+        """Codifica parâmetros OData preservando '$' e usando '%20' para espaços."""
+        if not params:
+            return None
+        if isinstance(params, dict):
+            return urlencode(params, safe="$(),/:'", quote_via=quote)
+        return params
+
+    def __get(self, endpoint: str, params: dict | str | None = None) -> dict:
         """Executa uma requisição GET autenticada no IFS e retorna o JSON."""
         url = self.__build_url(endpoint)
+        encoded_params = self.__encode_params(params)
         try:
-            response = self.session.get(url, params=params, allow_redirects=True)
+            response = self.session.get(url, params=encoded_params, allow_redirects=True)
             response.raise_for_status()
 
             content_type = response.headers.get("Content-Type", "").lower()
             if "login" in response.url.lower() or "application/json" not in content_type:
                 response = self.__login(response)
                 if "application/json" not in response.headers.get("Content-Type", "").lower():
-                    response = self.session.get(url, params=params, allow_redirects=True)
+                    response = self.session.get(url, params=encoded_params, allow_redirects=True)
                     response.raise_for_status()
 
             return response.json()
 
+        except requests.exceptions.HTTPError as err:
+            details = err.response.text if err.response is not None else ""
+            print(f"Erro ao consultar {url}: {err}\nDetalhes da resposta: {details}")
+            raise
         except requests.exceptions.RequestException as err:
             print(f"Erro ao consultar {url}: {err}")
             raise
 
-    def get_PM(self, params: dict | None = None) -> list[dict]:
+    def get_PM(self, params: dict | str | None = None) -> list[dict]:
         """Obtém a lista de PM actions via PmActionsHandling.svc/PmActionSet."""
         data = self.__get("PmActionsHandling.svc/PmActionSet", params=params)
         return data.get("value", [])
