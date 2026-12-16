@@ -308,6 +308,31 @@ class API:
         endpoint = f"PmActionHandling.svc/PmActionSet(PmNo={pm_no},PmRevision='{pm_revision_escaped}')"
         return self.__patch(endpoint, payload=payload, etag=etag)
 
+    def active_PM(
+        self,
+        pm_no: int,
+        pm_revision: str,
+        etag: str = "*",
+    ) -> dict:
+        """Altera o status de uma ação de MP para Ativo via IfsApp.PmActionHandling.PmAction_Active."""
+        if pm_no is None or not pm_revision:
+            missing = [
+                name
+                for name, value in (
+                    ("PmNo", pm_no is not None),
+                    ("PmRevision", bool(pm_revision)),
+                )
+                if not value
+            ]
+            raise ValueError(f"Chaves obrigatórias ausentes ou vazias: {', '.join(missing)}")
+
+        pm_revision_escaped = pm_revision.replace("'", "''")
+        endpoint = (
+            f"PmActionHandling.svc/PmActionSet(PmNo={pm_no},PmRevision='{pm_revision_escaped}')"
+            "/IfsApp.PmActionHandling.PmAction_Active"
+        )
+        return self.__post(endpoint, payload={}, etag=etag)
+
     def get_PM_operation(self, params: dict | str | None = None) -> list[dict]:
         """Obtém a lista de operações de MP via PmActionHandling.svc/Reference_PmActionRole."""
         data = self.__get("PmActionHandling.svc/Reference_PmActionRole", params=params)
