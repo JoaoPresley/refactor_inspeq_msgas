@@ -1,12 +1,13 @@
 from API import API
+import numpy as np
 
-__api = API()
+_api = API()
 
 def atualiza_operacao(pm_no: int):
     """Atualiza a operação da ação de MP"""
-    PM = __api.get_PM(params={"$filter": f"PmNo eq {pm_no}"})[-1]
-    PM_op = __api.get_PM_operation(params={"$filter": f"PmNo eq {pm_no}", "$select": "RowNo"})[-1]
-    __api.patch_PM_operation(
+    PM = _api.get_PM(params={"$filter": f"PmNo eq {pm_no}"})[-1]
+    PM_op = _api.get_PM_operation(params={"$filter": f"PmNo eq {pm_no}", "$select": "RowNo"})[-1]
+    _api.patch_PM_operation(
         #obrigatorios
         etag= PM_op["@odata.etag"],
         pm_no=PM["PmNo"],
@@ -19,10 +20,10 @@ def atualiza_operacao(pm_no: int):
     )
 
 def remove_OS(pm_no: int):
-    calendar = __api.get_PM_calendarPlan(
+    calendar = _api.get_PM_calendarPlan(
         params= {"$filter": f"PmNo eq {pm_no} and WoStatus eq 'WorkRequest'"}
     )
-    __api.cancel_PM_calendarPlan_wo(
+    _api.cancel_PM_calendarPlan_wo(
         pm_no=calendar["PmNo"],
         pm_revision=calendar["PmRevision"],
         seq_no=calendar["SeqNo"],
@@ -32,8 +33,8 @@ def remove_OS(pm_no: int):
     )
 
 def atualiza_PM(pm_no: int):
-    PM = __api.get_PM(params={"$filter": f"PmNo eq {pm_no}"})[-1]
-    __api.update_PM(
+    PM = _api.get_PM(params={"$filter": f"PmNo eq {pm_no}"})[-1]
+    _api.update_PM(
     etag= PM["@odata.etag"],
     pm_no=PM["PmNo"],
     pm_revision=PM["PmRevision"],
@@ -48,3 +49,6 @@ def atualiza_PM(pm_no: int):
     Signature= "JOAO.VICTOR"
 )
 
+class PM:
+    def __init__(self):
+        self.inspeqs = _api.get_PM(params={"$filter": "startswith(RounddefId, 'PEQ')"})
