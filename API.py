@@ -124,13 +124,15 @@ class API:
             print(f"Erro ao consultar {url}: {err}")
             raise
 
-    def __post(self, endpoint: str, payload: dict) -> dict:
+    def __post(self, endpoint: str, payload: dict, etag: str | None = None) -> dict:
         """Executa uma requisição POST autenticada no IFS e retorna o JSON."""
         url = self.__build_url(endpoint)
         try:
             self.__ensure_authenticated()
 
             headers = {"Accept": "application/json"}
+            if etag is not None:
+                headers["If-Match"] = etag or "*"
             response = self.session.post(url, json=payload, headers=headers, allow_redirects=True)
 
             content_type = response.headers.get("Content-Type", "").lower()
