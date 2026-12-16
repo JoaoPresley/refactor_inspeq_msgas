@@ -183,6 +183,37 @@ class API:
             print(f"Erro ao enviar PATCH para {url}: {err}")
             raise
 
+    def __delete(self, endpoint: str, etag: str = "*") -> dict:
+        """Executa uma requisição DELETE autenticada no IFS e retorna o JSON (ou dict vazio em 204)."""
+        url = self.__build_url(endpoint)
+        try:
+            self.__ensure_authenticated()
+
+            headers = {
+                "Accept": "application/json",
+                "If-Match": etag or "*",
+            }
+            response = self.session.delete(url, headers=headers, allow_redirects=True)
+
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "login" in response.url.lower() or (
+                response.ok and response.content and "application/json" not in content_type
+            ):
+                self.__authenticated = False
+                self.__ensure_authenticated()
+                response = self.session.delete(url, headers=headers, allow_redirects=True)
+
+            response.raise_for_status()
+            return response.json() if response.content else {}
+
+        except requests.exceptions.HTTPError as err:
+            details = err.response.text if err.response is not None else ""
+            print(f"Erro ao enviar DELETE para {url}: {err}\nDetalhes da resposta: {details}")
+            raise
+        except requests.exceptions.RequestException as err:
+            print(f"Erro ao enviar DELETE para {url}: {err}")
+            raise
+
     def get_PM(self, params: dict | str | None = None) -> list[dict]:
         """Obtém a lista de PM actions via PmActionsHandling.svc/PmActionSet."""
         data = self.__get("PmActionsHandling.svc/PmActionSet", params=params)
