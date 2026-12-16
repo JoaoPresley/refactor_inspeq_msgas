@@ -323,7 +323,7 @@ class API:
         )
         return self.__patch(endpoint, payload=payload, etag=etag)
 
-    def get_PM_caleCndarPlan(self, params: dict | str | None = None) -> list[dict]:
+    def get_PM_calendarPlan(self, params: dict | str | None = None) -> list[dict]:
         """Obtém os dados do plano de calendário das MPs via PmActionHandling.svc/Reference_PmActionCalendarPlan."""
         data = self.__get("PmActionHandling.svc/Reference_PmActionCalendarPlan", params=params)
         return data.get("value", [])
