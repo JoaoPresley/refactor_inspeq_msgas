@@ -257,6 +257,57 @@ class API:
 
         return self.__post("PmActionsHandling.svc/PmActionSet", payload=payload)
 
+    def update_PM(
+        self,
+        pm_no: int,
+        pm_revision: str,
+        etag: str = "*",
+        mch_code_contract: str | None = None,
+        mch_code: str | None = None,
+        signature: str | None = None,
+        org_contract: str | None = None,
+        org_code: str | None = None,
+        pm_performed_date_based: str | None = None,
+        revision_control: bool | None = None,
+        connection_type: str | None = None,
+        sched_maint_win: bool | None = None,
+        pm_merge: bool | None = None,
+        **extra_fields,
+    ) -> dict:
+        """Atualiza uma ação de MP via PATCH em PmActionHandling.svc/PmActionSet(PmNo=...,PmRevision='...')."""
+        if pm_no is None or not pm_revision:
+            missing = [
+                name
+                for name, value in (
+                    ("PmNo", pm_no is not None),
+                    ("PmRevision", bool(pm_revision)),
+                )
+                if not value
+            ]
+            raise ValueError(f"Chaves obrigatórias ausentes ou vazias: {', '.join(missing)}")
+
+        optional_fields = {
+            "MchCodeContract": mch_code_contract,
+            "MchCode": mch_code,
+            "Signature": signature,
+            "OrgContract": org_contract,
+            "OrgCode": org_code,
+            "PmPerformedDateBased": pm_performed_date_based,
+            "RevisionControl": revision_control,
+            "ConnectionType": connection_type,
+            "SchedMaintWin": sched_maint_win,
+            "PmMerge": pm_merge,
+        }
+        payload: dict = {key: value for key, value in optional_fields.items() if value is not None}
+        payload.update(extra_fields)
+
+        if not payload:
+            raise ValueError("Informe ao menos um campo para atualizar na ação de MP.")
+
+        pm_revision_escaped = pm_revision.replace("'", "''")
+        endpoint = f"PmActionHandling.svc/PmActionSet(PmNo={pm_no},PmRevision='{pm_revision_escaped}')"
+        return self.__patch(endpoint, payload=payload, etag=etag)
+
     def get_PM_operation(self, params: dict | str | None = None) -> list[dict]:
         """Obtém a lista de operações de MP via PmActionHandling.svc/Reference_PmActionRole."""
         data = self.__get("PmActionHandling.svc/Reference_PmActionRole", params=params)
