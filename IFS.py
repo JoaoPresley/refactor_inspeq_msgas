@@ -51,4 +51,15 @@ def atualiza_PM(pm_no: int):
 
 class PM:
     def __init__(self):
-        self.inspeqs = _api.get_PM(params={"$filter": "startswith(RounddefId, 'PEQ')"})
+        # captura os dados do IFS
+        json = _api.get_PM(
+            params={
+                "$select": "PmNo",
+                "$filter": (
+                    "startswith(RounddefId, 'PEQ') "
+                    "and Objstate ne IfsApp.PmActionsHandling.PmActionState'Obsolete'"
+                ),
+            }
+        )
+        # Extrai apenas os PmNo
+        self.inspeqs = [num["PmNo"] for num in json]
